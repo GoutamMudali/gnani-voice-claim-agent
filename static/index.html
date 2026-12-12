@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Roadside Voice Claim · Gnani AI</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="phone-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="apiStatusDot"></span>
+        <div>
+          <h1>Roadside Voice Claim</h1>
+          <p class="subtitle">Gnani Prisma v3.0 · Evon v3.5 · Timbre v3.0</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="muteBtn" class="icon-btn" title="Toggle Voice Playback">🔊</button>
+        <button id="resetBtn" class="icon-btn" title="New Claim">↺ New</button>
+      </div>
+    </header>
+
+    <div id="apiWarningBanner" class="banner banner-warn hidden">
+      <strong>API Key Needed:</strong> Add <code>GNANI_API_KEY</code> (from <code>app.gnani.ai/voice</code>) to <code>.env</code> and restart the server.
+    </div>
+
+    <div id="injuryBanner" class="banner banner-danger hidden">
+      <div class="banner-danger-head">
+        <strong>🚨 INJURY REPORTED — CLAIM PAUSED</strong>
+        <a href="tel:112" class="call-112-btn">Call 112 First</a>
+      </div>
+      <p>Please call emergency services (112) first. Say <em>"Everyone is safe, resume claim"</em> once safe.</p>
+    </div>
+
+    <main class="content">
+      <section class="card claim-card">
+        <div class="card-header">
+          <div>
+            <span class="claim-id" id="claimIdLabel">CLM-2026-NEW</span>
+            <span class="status-pill" id="claimStatusPill">Collecting</span>
+          </div>
+          <span class="lang-pill" id="langPill">indic-auto</span>
+        </div>
+
+        <div class="fields-grid">
+          <div class="field-item">
+            <span class="field-label">Policy Number</span>
+            <span class="field-value" id="fPolicy">—</span>
+          </div>
+          <div class="field-item">
+            <span class="field-label">Vehicle Number</span>
+            <span class="field-value mono" id="fVehicle">—</span>
+          </div>
+          <div class="field-item">
+            <span class="field-label">Date &amp; Time</span>
+            <span class="field-value" id="fDateTime">—</span>
+          </div>
+          <div class="field-item">
+            <span class="field-label">Location</span>
+            <span class="field-value" id="fLocation">—</span>
+          </div>
+          <div class="field-item full">
+            <span class="field-label">Damaged Parts</span>
+            <span class="field-value" id="fParts">—</span>
+          </div>
+          <div class="field-item">
+            <span class="field-label">Third Party</span>
+            <span class="field-value" id="fThirdParty">—</span>
+          </div>
+          <div class="field-item">
+            <span class="field-label">Anyone Hurt</span>
+            <span class="field-value" id="fHurt">—</span>
+          </div>
+        </div>
+
+        <div class="verify-bar" id="verifyBar">
+          Synthetic policy match: <strong>Waiting for IDs</strong>
+        </div>
+      </section>
+
+      <section class="card chat-card">
+        <div class="chat-log" id="chatLog">
+          <div class="msg msg-agent">
+            <div class="msg-meta">Claim Agent</div>
+            <div class="msg-body">Hold the mic button and tell me what happened — in Hindi, English, or any supported language. First, is anyone hurt?</div>
+          </div>
+        </div>
+        <div class="live-transcript hidden" id="liveTranscriptBox">
+          <span class="pulse-dot"></span>
+          <span id="liveTranscriptText">Listening...</span>
+        </div>
+      </section>
+
+      <details class="card synthetic-drawer">
+        <summary>Synthetic Test Policies &amp; Vehicles (for Demo)</summary>
+        <div id="syntheticList" class="synthetic-list">Loading...</div>
+      </details>
+    </main>
+
+    <footer class="ptt-dock">
+      <div class="controls-row">
+        <label class="lang-select-wrap">
+          <span>STT Language:</span>
+          <select id="langSelect">
+            <option value="indic-auto" selected>Auto (Code-Mix)</option>
+            <option value="hi-IN,en-IN">Hindi + English</option>
+            <option value="kn-IN,en-IN">Kannada + English</option>
+            <option value="ta-IN,en-IN">Tamil + English</option>
+            <option value="te-IN,en-IN">Telugu + English</option>
+            <option value="mr-IN,en-IN">Marathi + English</option>
+            <option value="bn-IN,en-IN">Bengali + English</option>
+            <option value="gu-IN,en-IN">Gujarati + English</option>
+            <option value="ml-IN,en-IN">Malayalam + English</option>
+            <option value="pa-IN,en-IN">Punjabi + English</option>
+            <option value="en-IN">English (India)</option>
+          </select>
+        </label>
+        <button id="replayBtn" class="mini-btn" disabled>▶ Replay Agent</button>
+      </div>
+
+      <button id="pttBtn" class="ptt-btn" type="button">
+        <span class="ptt-icon">🎙️</span>
+        <span class="ptt-text" id="pttLabel">HOLD TO TALK</span>
+      </button>
+      <p class="hint">Push-to-talk over traffic noise · No typing needed</p>
+    </footer>
+  </div>
+
+  <audio id="agentAudio" playsinline></audio>
+  <script src="/static/app.js"></script>
+</body>
+</html>

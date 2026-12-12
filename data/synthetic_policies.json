@@ -1,0 +1,95 @@
+{
+  "_notice": "Synthetic policies and vehicles only for testing/judging. No real registration numbers or personal details.",
+  "policies": [
+    {
+      "policy_number": "POL-2026-1001",
+      "vehicle_number": "KA 05 MX 4321",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Commuter 150",
+      "holder_label": "Synthetic Holder 01",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-1002",
+      "vehicle_number": "KA 05 MK 4321",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Scooter 125",
+      "holder_label": "Synthetic Holder 02",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-2045",
+      "vehicle_number": "MH 12 SY 9012",
+      "vehicle_type": "Four-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Hatchback",
+      "holder_label": "Synthetic Holder 03",
+      "status": "ACTIVE",
+      "coverage": "Zero-Depreciation"
+    },
+    {
+      "policy_number": "POL-2026-3089",
+      "vehicle_number": "TN 09 ZZ 4410",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Street 200",
+      "holder_label": "Synthetic Holder 04",
+      "status": "ACTIVE",
+      "coverage": "Third-Party + Own Damage"
+    },
+    {
+      "policy_number": "MOT-2026-4412",
+      "vehicle_number": "DL 01 QA 7788",
+      "vehicle_type": "Four-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Sedan",
+      "holder_label": "Synthetic Holder 05",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "MOT-2026-5520",
+      "vehicle_number": "KL 07 TT 3309",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Cruiser 350",
+      "holder_label": "Synthetic Holder 06",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-6631",
+      "vehicle_number": "GJ 01 XY 1122",
+      "vehicle_type": "Four-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Compact SUV",
+      "holder_label": "Synthetic Holder 07",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-7742",
+      "vehicle_number": "TS 08 PQ 5566",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample EV Scooter",
+      "holder_label": "Synthetic Holder 08",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "MOT-2026-8853",
+      "vehicle_number": "UP 32 AB 8899",
+      "vehicle_type": "Four-Wheeler (Synthetic)",
+      "vehicle_model": "Sample MPV",
+      "holder_label": "Synthetic Holder 09",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-9964",
+      "vehicle_number": "WB 02 CD 6644",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Commuter 125",
+      "holder_label": "Synthetic Holder 10",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
+    }
+  ]
+}
