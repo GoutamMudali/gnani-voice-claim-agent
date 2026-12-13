@@ -90,6 +90,15 @@
       "holder_label": "Synthetic Holder 10",
       "status": "ACTIVE",
       "coverage": "Comprehensive"
+    },
+    {
+      "policy_number": "POL-2026-8080",
+      "vehicle_number": "OD 02 SY 1080",
+      "vehicle_type": "Two-Wheeler (Synthetic)",
+      "vehicle_model": "Sample Commuter 160",
+      "holder_label": "Synthetic Holder 11",
+      "status": "ACTIVE",
+      "coverage": "Comprehensive"
     }
   ]
 }

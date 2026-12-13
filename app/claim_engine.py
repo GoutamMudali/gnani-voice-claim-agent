@@ -10,6 +10,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from app.adaptation import (
+    adapt_stt_transcript,
+    evaluate_id_trust,
+    evaluate_safety_risk,
+    prune_noisy_utterance,
+)
+from app.claim_graph import ClaimGraph
+from app.emergency_numbers import resolve_state_emergency
 from app.gnani_client import GnaniClient
 from app.normalizer import (
     apply_voice_correction,
@@ -61,7 +69,7 @@ CONFIRM_RE = re.compile(
 
 RESUME_SAFETY_RE = re.compile(
     r"\b("
-    r"safe|called\s+112|112\s+called|ambulance\s+called|resume|continue|nobody\s+hurt|"
+    r"safe|called\s+(?:112|108|102|1033)|(?:112|108|102|1033)\s+called|ambulance\s+called|resume|continue|nobody\s+hurt|"
     r"no\s+one\s+hurt|mistake|false\s+alarm|ab\s+theek|safe\s+hai|continue\s+claim"
     r")\b",
     flags=re.IGNORECASE,
@@ -137,9 +145,12 @@ class ClaimState:
     estimated_amount: Optional[str] = None
     incident_summary: Optional[str] = None
     detected_language: str = "en-IN"
+    state_code: Optional[str] = None
+    emergency_info: dict[str, Any] = field(default_factory=resolve_state_emergency)
     policy_verification: dict[str, Any] = field(
         default_factory=lambda: {"verified": False, "match_type": "unmatched", "mismatch": False}
     )
+    adaptation_report: dict[str, Any] = field(default_factory=dict)
     history: list[dict[str, str]] = field(default_factory=list)
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -181,8 +192,11 @@ class ClaimState:
             "estimated_amount": self.estimated_amount,
             "incident_summary": self.incident_summary,
             "detected_language": self.detected_language,
+            "state_code": self.state_code,
+            "emergency_info": self.emergency_info,
             "missing_fields": self.missing_fields(),
             "policy_verification": self.policy_verification,
+            "adaptation_report": self.adaptation_report,
             "updated_at": self.updated_at,
         }
 
@@ -191,7 +205,7 @@ SYSTEM_PROMPT = """You are a calm, empathetic roadside motor insurance voice int
 You operate strictly on the Gnani AI platform. Your caller is standing next to a noisy road and speaking (possibly in English, Hindi, Hinglish, Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Malayalam, or Punjabi code-mix).
 
 CRITICAL RULES:
-1. INJURY COMES FIRST: If anyone is hurt/injured (`anyone_hurt` is true), IMMEDIATELY instruct the caller to call 112 first for emergency help and state that the claim intake is paused until everyone is safe. Do NOT ask for more claim details while paused for injury.
+1. INJURY COMES FIRST: If anyone is hurt/injured (`anyone_hurt` is true), IMMEDIATELY instruct the caller to call 112 or local ambulance 108 first for emergency help and state that the claim intake is paused until everyone is safe. Do NOT ask for more claim details while paused for injury.
 2. NO PROMISES: NEVER promise claim approval, settlement amount, reimbursement, or who is at fault. Only collect and verify intake facts.
 3. EXACT IDS & NUMBERS: Extract `policy_number` (e.g., POL-2026-1001) and `vehicle_number` (e.g., KA 05 MX 4321) accurately. Apply voice corrections carefully (e.g., "nahi, MX nahi, MK" updates only the corrected segment).
 4. CONCISE VOICE REPLIES: Keep `reply_text` short, natural, easy to hear over traffic noise (1-3 short sentences), and match the caller's language/code-mix. When reading back IDs, space out letters/digits or keep them crystal clear.
@@ -267,14 +281,23 @@ def build_readback_text(claim: ClaimState) -> str:
     )
 
 
-def build_injury_pause_text(language_code: str) -> str:
+def build_injury_pause_text(language_code: str, emergency_info: Optional[dict[str, Any]] = None) -> str:
+    info = emergency_info or resolve_state_emergency()
+    state_name = str(info.get("state_name") or "India")
+    amb = str(info.get("ambulance_number") or "108")
+    on_highway = bool(info.get("on_highway"))
+    highway_note_hi = " Agar aap highway par hain to 1033 par bhi call kar sakte hain." if on_highway else ""
+    highway_note_en = " If you are on a National Highway, you can also call 1033." if on_highway else ""
+
     if language_code.startswith("hi"):
         return (
-            "Sabse pehle safety zaroori hai. Agar kisi ko chot lagi hai, to kripya turant 112 par call karein. "
+            f"Sabse pehle safety zaroori hai. Agar kisi ko chot lagi hai, to {state_name} ke liye kripya turant "
+            f"ambulance number {amb} ya national emergency 112 par call karein.{highway_note_hi} "
             "Maine aapka claim abhi pause kar diya hai. Sab surakshit hone par aap claim resume kar sakte hain."
         )
     return (
-        "Safety comes first. Since someone is hurt, please call 112 immediately for emergency assistance. "
+        f"Safety comes first. Since someone is hurt, for {state_name} please call local ambulance {amb} "
+        f"or national emergency 112 immediately.{highway_note_en} "
         "I have paused your claim intake for now. You can resume once everyone is safe."
     )
 
@@ -289,16 +312,31 @@ class ClaimEngine:
         self.gnani = gnani_client
         self.policies = policy_store
         self.claims_dir = claims_dir
+        self.graphs_dir = claims_dir / "graphs"
         self.sessions: dict[str, ClaimState] = {}
+        self.graphs: dict[str, ClaimGraph] = {}
 
     def get_or_create(self, session_id: str) -> ClaimState:
         if session_id not in self.sessions:
-            self.sessions[session_id] = ClaimState(session_id=session_id)
+            claim = ClaimState(session_id=session_id)
+            self.sessions[session_id] = claim
+            self.graphs[session_id] = ClaimGraph(session_id, claim.claim_id, self.graphs_dir)
         return self.sessions[session_id]
 
+    def get_graph(self, session_id: str) -> ClaimGraph:
+        claim = self.get_or_create(session_id)
+        if session_id not in self.graphs:
+            self.graphs[session_id] = ClaimGraph(session_id, claim.claim_id, self.graphs_dir)
+        return self.graphs[session_id]
+
     def reset_session(self, session_id: str) -> ClaimState:
-        self.sessions[session_id] = ClaimState(session_id=session_id)
-        return self.sessions[session_id]
+        old_graph = self.graphs.pop(session_id, None)
+        if old_graph:
+            old_graph.delete_persisted()
+        claim = ClaimState(session_id=session_id)
+        self.sessions[session_id] = claim
+        self.graphs[session_id] = ClaimGraph(session_id, claim.claim_id, self.graphs_dir)
+        return claim
 
     def _persist_claim(self, claim: ClaimState) -> Path:
         self.claims_dir.mkdir(parents=True, exist_ok=True)
@@ -351,11 +389,28 @@ class ClaimEngine:
         utterance: str,
         *,
         stt_language: Optional[str] = None,
+        state_code: Optional[str] = None,
+        snr_db: Optional[float] = None,
     ) -> dict[str, Any]:
         claim = self.get_or_create(session_id)
-        text = (utterance or "").strip()
+        graph = self.get_graph(session_id)
+
+        # 1) PRUNE upfront noise markers/fillers & ADAPT noisy roadside domain terms
+        pruned_text, prune_ops = prune_noisy_utterance((utterance or "").strip())
+        text, adapt_rules = adapt_stt_transcript(pruned_text)
+
         if stt_language and stt_language != "indic-auto":
-            claim.detected_language = stt_language
+            claim.detected_language = stt_language.split(",")[0].strip()
+        if state_code:
+            claim.state_code = state_code.upper() if state_code.upper() != "AUTO" else None
+
+        # Pre-resolve state ambulance helpline from state selector, spoken text, or existing vehicle plate
+        claim.emergency_info = resolve_state_emergency(
+            state_code=claim.state_code,
+            location=claim.location,
+            vehicle_number=claim.vehicle_number,
+            utterance=text,
+        )
 
         if not text:
             return {
@@ -365,13 +420,17 @@ class ClaimEngine:
             }
 
         claim.history.append({"role": "user", "content": text})
+        utt_id = graph.record_utterance(text, language=claim.detected_language, snr_db=snr_db)
 
-        # HARD GATE 1: Injury detection comes first!
+        # 2) HARD GATE + ASYMMETRIC SAFETY ADAPTATION: Injury comes first!
         injury_sig = detect_injury_signal(text)
+        safety_eval = evaluate_safety_risk(text, llm_anyone_hurt=None, snr_db=snr_db)
+
         if claim.status == "paused_injury":
             if injury_sig is False or RESUME_SAFETY_RE.search(text):
                 claim.status = "collecting"
                 claim.anyone_hurt = False
+                graph.record_field_extraction(utt_id, "anyone_hurt", False, method="deterministic", confidence=0.98)
                 reply = (
                     "Glad everyone is safe. Resuming your claim intake now. "
                     + (
@@ -382,29 +441,64 @@ class ClaimEngine:
                 )
                 if claim.is_complete():
                     claim.status = "readback_pending"
+                claim.adaptation_report = {
+                    "upfront_pruned": prune_ops,
+                    "domain_rules": adapt_rules,
+                    "safety": safety_eval,
+                    "id_trust": evaluate_id_trust(claim.policy_verification),
+                    "graph_prune": graph.prune(),
+                }
+                graph.persist(claim.status)
                 claim.history.append({"role": "assistant", "content": reply})
                 claim.updated_at = datetime.now(timezone.utc).isoformat()
                 return {"reply_text": reply, "claim": claim.to_dict(), "action": "resumed"}
-            reply = build_injury_pause_text(claim.detected_language)
+            graph.link_emergency(utt_id, claim.emergency_info)
+            claim.adaptation_report = {
+                "upfront_pruned": prune_ops,
+                "domain_rules": adapt_rules,
+                "safety": safety_eval,
+                "id_trust": evaluate_id_trust(claim.policy_verification),
+                "graph_prune": graph.prune(),
+            }
+            graph.persist(claim.status)
+            reply = build_injury_pause_text(claim.detected_language, claim.emergency_info)
             claim.history.append({"role": "assistant", "content": reply})
             claim.updated_at = datetime.now(timezone.utc).isoformat()
             return {"reply_text": reply, "claim": claim.to_dict(), "action": "paused_injury"}
 
-        if injury_sig is True:
+        if injury_sig is True or safety_eval["tier"] == "HARD_PAUSE_112":
             claim.anyone_hurt = True
             claim.injury_details = text
             claim.status = "paused_injury"
-            reply = build_injury_pause_text(claim.detected_language)
+            graph.record_field_extraction(utt_id, "anyone_hurt", True, method="safety_override", confidence=1.0)
+            graph.link_emergency(utt_id, claim.emergency_info)
+            claim.adaptation_report = {
+                "upfront_pruned": prune_ops,
+                "domain_rules": adapt_rules,
+                "safety": safety_eval,
+                "id_trust": evaluate_id_trust(claim.policy_verification),
+                "graph_prune": graph.prune(),
+            }
+            graph.persist(claim.status)
+            reply = build_injury_pause_text(claim.detected_language, claim.emergency_info)
             claim.history.append({"role": "assistant", "content": reply})
             claim.updated_at = datetime.now(timezone.utc).isoformat()
             return {"reply_text": reply, "claim": claim.to_dict(), "action": "paused_injury"}
 
-        # Deterministic pre-extractions & segment corrections
+        # 3) Deterministic pre-extractions & segment corrections (grounded first in ClaimGraph)
         det_notes = self._apply_deterministic_extractions(claim, text)
+        if claim.policy_number and any("policy_number" in n for n in det_notes):
+            graph.record_field_extraction(utt_id, "policy_number", claim.policy_number, method="deterministic", confidence=0.98)
+        if claim.vehicle_number and any("vehicle_number" in n for n in det_notes):
+            graph.record_field_extraction(utt_id, "vehicle_number", claim.vehicle_number, method="deterministic", confidence=0.98)
+        if claim.estimated_amount:
+            graph.record_field_extraction(utt_id, "estimated_amount", claim.estimated_amount, method="deterministic", confidence=0.95)
+        if claim.date_and_time:
+            graph.record_field_extraction(utt_id, "date_and_time", claim.date_and_time, method="deterministic", confidence=0.9)
 
-        # Call Gnani Evon v3.5 for multilingual NLU, slot updates & natural response
+        # 4) Call Gnani Evon v3.5 for multilingual NLU, slot updates & natural response
         messages = self._build_llm_messages(claim, text, det_notes)
-        raw_llm = await self.gnani.chat_completion(messages, temperature=0.1, max_tokens=700)
+        raw_llm = await self.gnani.chat_completion(messages, temperature=0.1, max_tokens=900)
         parsed = _extract_json_object(raw_llm)
 
         intent = str(parsed.get("intent", "update")).lower()
@@ -415,24 +509,60 @@ class ClaimEngine:
         updates = parsed.get("updates") if isinstance(parsed.get("updates"), dict) else {}
         self._merge_updates(claim, updates, det_notes)
 
+        # Ground Evon v3.5 extracted fields into ClaimGraph
+        for fname in ("policy_number", "vehicle_number", "date_and_time", "location", "damaged_parts", "third_party_involved", "anyone_hurt"):
+            val = getattr(claim, fname)
+            if val is not None and val != [] and not any(fname in n for n in det_notes):
+                graph.record_field_extraction(utt_id, fname, val, method="evon-v3.5", confidence=0.85)
+
         # Check LLM-detected injury as well (safety first!)
-        if claim.anyone_hurt is True:
+        safety_eval = evaluate_safety_risk(text, llm_anyone_hurt=claim.anyone_hurt, snr_db=snr_db)
+        if claim.anyone_hurt is True or safety_eval["tier"] == "HARD_PAUSE_112":
+            claim.anyone_hurt = True
             claim.status = "paused_injury"
-            reply = build_injury_pause_text(claim.detected_language)
+            claim.emergency_info = resolve_state_emergency(
+                state_code=claim.state_code,
+                location=claim.location,
+                vehicle_number=claim.vehicle_number,
+                utterance=text,
+            )
+            graph.record_field_extraction(utt_id, "anyone_hurt", True, method="evon-v3.5", confidence=0.95)
+            graph.link_emergency(utt_id, claim.emergency_info)
+            claim.adaptation_report = {
+                "upfront_pruned": prune_ops,
+                "domain_rules": adapt_rules,
+                "safety": safety_eval,
+                "id_trust": evaluate_id_trust(claim.policy_verification),
+                "graph_prune": graph.prune(),
+            }
+            graph.persist(claim.status)
+            reply = build_injury_pause_text(claim.detected_language, claim.emergency_info)
             claim.history.append({"role": "assistant", "content": reply})
             claim.updated_at = datetime.now(timezone.utc).isoformat()
             return {"reply_text": reply, "claim": claim.to_dict(), "action": "paused_injury"}
 
-        # Re-verify against synthetic dataset
+        # Re-resolve state emergency info after LLM extracts location/vehicle_number
+        claim.emergency_info = resolve_state_emergency(
+            state_code=claim.state_code,
+            location=claim.location,
+            vehicle_number=claim.vehicle_number,
+            utterance=text,
+        )
+
+        # Re-verify against synthetic dataset & link in graph
         claim.policy_verification = self.policies.lookup(
             policy_number=claim.policy_number,
             vehicle_number=claim.vehicle_number,
         )
+        graph.link_policy_verification(claim.policy_verification)
+        id_trust = evaluate_id_trust(claim.policy_verification)
 
-        # Handle state transitions: confirmation vs readback vs missing follow-up
+        # Handle state transitions: confirmation vs readback vs safety step-up vs missing follow-up
         reply_text = str(parsed.get("reply_text") or "").strip()
 
-        if claim.status == "readback_pending":
+        if safety_eval["tier"] == "SAFETY_STEP_UP" and claim.anyone_hurt is None:
+            reply_text = "Before we continue, please confirm — is anyone hurt or in need of medical help?"
+        elif claim.status == "readback_pending":
             # If user made a correction (deterministic note or LLM correction), stay in readback_pending & re-read!
             is_correction = bool(det_notes) or intent == "correction" or any(
                 k in updates and updates[k] is not None for k in REQUIRED_FIELDS
@@ -445,7 +575,6 @@ class ClaimEngine:
                     reply_text = reply_text or self._next_missing_prompt(claim)
             elif intent == "confirm" or (CONFIRM_RE.search(text) and not det_notes):
                 claim.status = "submitted"
-                self._persist_claim(claim)
                 reply_text = (
                     f"Thank you. Your motor claim intake {claim.claim_id} has been recorded. "
                     f"Our claims team will review the details and contact you."
@@ -461,6 +590,18 @@ class ClaimEngine:
 
         # Guardrail: never make promises on approval, amount, or fault
         reply_text = sanitize_no_promises(reply_text)
+
+        prune_stats = graph.prune()
+        graph.persist(claim.status)
+        claim.adaptation_report = {
+            "upfront_pruned": prune_ops,
+            "domain_rules": adapt_rules,
+            "safety": safety_eval,
+            "id_trust": id_trust,
+            "graph_prune": prune_stats,
+        }
+        if claim.status == "submitted":
+            self._persist_claim(claim)
 
         claim.history.append({"role": "assistant", "content": reply_text})
         claim.updated_at = datetime.now(timezone.utc).isoformat()

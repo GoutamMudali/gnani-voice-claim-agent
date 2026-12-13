@@ -13,12 +13,13 @@
         <span class="dot" id="apiStatusDot"></span>
         <div>
           <h1>Roadside Voice Claim</h1>
-          <p class="subtitle">Gnani Prisma v3.0 · Evon v3.5 · Timbre v3.0</p>
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="authUserBtn" class="icon-btn hidden" title="Logout">🔒 Login</button>
+        <button id="themeBtn" class="icon-btn" title="Toggle Dark/Light Theme">☀️</button>
         <button id="muteBtn" class="icon-btn" title="Toggle Voice Playback">🔊</button>
-        <button id="resetBtn" class="icon-btn" title="New Claim">↺ New</button>
+        <button id="resetBtn" class="icon-btn" title="New Claim">↺</button>
       </div>
     </header>
 
@@ -29,9 +30,13 @@
     <div id="injuryBanner" class="banner banner-danger hidden">
       <div class="banner-danger-head">
         <strong>🚨 INJURY REPORTED — CLAIM PAUSED</strong>
-        <a href="tel:112" class="call-112-btn">Call 112 First</a>
+        <div class="emergency-actions">
+          <a href="tel:112" class="call-112-btn">Call 112</a>
+          <a href="tel:108" id="callLocalAmbBtn" class="call-108-btn">Call 108 (Ambulance)</a>
+          <a href="tel:1033" id="callHighwayBtn" class="call-108-btn hidden">Call 1033 (Highway)</a>
+        </div>
       </div>
-      <p>Please call emergency services (112) first. Say <em>"Everyone is safe, resume claim"</em> once safe.</p>
+      <p id="injuryBannerText">Please call emergency services (112) or your state ambulance (108) first. Say <em>"Everyone is safe, resume claim"</em> once safe.</p>
     </div>
 
     <main class="content">
@@ -76,15 +81,15 @@
         </div>
 
         <div class="verify-bar" id="verifyBar">
-          Synthetic policy match: <strong>Waiting for IDs</strong>
+          Policy check: <strong>Pending</strong>
         </div>
       </section>
 
       <section class="card chat-card">
         <div class="chat-log" id="chatLog">
           <div class="msg msg-agent">
-            <div class="msg-meta">Claim Agent</div>
-            <div class="msg-body">Hold the mic button and tell me what happened — in Hindi, English, or any supported language. First, is anyone hurt?</div>
+            <div class="msg-meta">Agent</div>
+            <div class="msg-body">Hold the mic and tell me what happened. First, is anyone hurt?</div>
           </div>
         </div>
         <div class="live-transcript hidden" id="liveTranscriptBox">
@@ -94,38 +99,75 @@
       </section>
 
       <details class="card synthetic-drawer">
-        <summary>Synthetic Test Policies &amp; Vehicles (for Demo)</summary>
+        <summary>Test Policies</summary>
         <div id="syntheticList" class="synthetic-list">Loading...</div>
+      </details>
+
+      <details class="card synthetic-drawer">
+        <summary>Claim Graph &amp; Adaptation</summary>
+        <div id="graphSummary" class="synthetic-list">No turns yet.</div>
       </details>
     </main>
 
     <footer class="ptt-dock">
       <div class="controls-row">
         <label class="lang-select-wrap">
-          <span>STT Language:</span>
+          <span>Language:</span>
           <select id="langSelect">
             <option value="indic-auto" selected>Auto (Code-Mix)</option>
-            <option value="hi-IN,en-IN">Hindi + English</option>
-            <option value="kn-IN,en-IN">Kannada + English</option>
-            <option value="ta-IN,en-IN">Tamil + English</option>
-            <option value="te-IN,en-IN">Telugu + English</option>
-            <option value="mr-IN,en-IN">Marathi + English</option>
-            <option value="bn-IN,en-IN">Bengali + English</option>
-            <option value="gu-IN,en-IN">Gujarati + English</option>
-            <option value="ml-IN,en-IN">Malayalam + English</option>
-            <option value="pa-IN,en-IN">Punjabi + English</option>
-            <option value="en-IN">English (India)</option>
+            <option value="hi-IN,en-IN">Hindi</option>
+            <option value="kn-IN,en-IN">Kannada</option>
+            <option value="ta-IN,en-IN">Tamil</option>
+            <option value="te-IN,en-IN">Telugu</option>
+            <option value="mr-IN,en-IN">Marathi</option>
+            <option value="bn-IN,en-IN">Bengali</option>
+            <option value="gu-IN,en-IN">Gujarati</option>
+            <option value="ml-IN,en-IN">Malayalam</option>
+            <option value="pa-IN,en-IN">Punjabi</option>
+            <option value="en-IN">English</option>
           </select>
         </label>
-        <button id="replayBtn" class="mini-btn" disabled>▶ Replay Agent</button>
+        <label class="lang-select-wrap">
+          <span>State:</span>
+          <select id="stateSelect">
+            <option value="AUTO" selected>Auto</option>
+          </select>
+        </label>
+        <button id="replayBtn" class="mini-btn" disabled>▶ Replay</button>
       </div>
 
       <button id="pttBtn" class="ptt-btn" type="button">
         <span class="ptt-icon">🎙️</span>
         <span class="ptt-text" id="pttLabel">HOLD TO TALK</span>
       </button>
-      <p class="hint">Push-to-talk over traffic noise · No typing needed</p>
     </footer>
+  </div>
+
+  <div id="authOverlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <h2>Sign In</h2>
+
+      <div class="auth-field">
+        <label for="phoneInput">Phone Number</label>
+        <div class="auth-row">
+          <input id="phoneInput" type="tel" inputmode="numeric" placeholder="9000000001" maxlength="14" />
+          <button id="demoPhoneBtn" type="button" class="mini-btn">Demo #</button>
+        </div>
+      </div>
+
+      <button id="sendOtpBtn" type="button" class="auth-primary-btn">Send OTP</button>
+
+      <div id="otpStepBox" class="otp-step hidden">
+        <div id="demoOtpBanner" class="demo-otp-box hidden"></div>
+        <div class="auth-field">
+          <label for="otpInput">OTP Code</label>
+          <input id="otpInput" type="text" inputmode="numeric" placeholder="6-digit OTP" maxlength="6" />
+        </div>
+        <button id="verifyOtpBtn" type="button" class="auth-verify-btn">Verify</button>
+      </div>
+
+      <p id="authErrorMsg" class="auth-error hidden"></p>
+    </div>
   </div>
 
   <audio id="agentAudio" playsinline></audio>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from dotenv import load_dotenv
@@ -26,6 +27,8 @@ class Settings:
     claims_dir: Path
     host: str
     port: int
+    auth_secret: str
+    otp_demo_mode: bool
 
     @property
     def has_api_key(self) -> bool:
@@ -49,6 +52,8 @@ def get_settings() -> Settings:
         claims_dir=BASE_DIR / "claims_output",
         host=os.getenv("HOST", "0.0.0.0"),
         port=int(os.getenv("PORT", "8000")),
+        auth_secret=os.getenv("AUTH_SECRET", "").strip() or secrets.token_hex(32),
+        otp_demo_mode=os.getenv("OTP_DEMO_MODE", "true").strip().lower() in ("1", "true", "yes"),
     )
 
 
@@ -73,7 +78,7 @@ STT_KEYTERMS = [
     "wheel", "tyre", "rim", "handlebar", "fuel tank", "silencer", "scratch", "dent", "broken", "cracked",
     # Code-mix & Indian roadside accident terms
     "signal", "peeche se", "aage se", "maara", "thoka", "toot gaya", "chot", "ghayal",
-    "nahi", "haan", "confirm", "cancel", "112", "ambulance", "third party", "no one hurt",
+    "nahi", "haan", "confirm", "cancel", "112", "108", "102", "ambulance", "third party", "no one hurt",
     "nobody hurt", "injury", "injured", "hurt", "hospital", "rupees", "hazaar", "lakh",
     "car", "bike", "scooter", "auto", "truck", "bus", "two wheeler", "four wheeler",
 ]

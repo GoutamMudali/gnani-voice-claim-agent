@@ -5,9 +5,14 @@
   const pttBtn = document.getElementById("pttBtn");
   const pttLabel = document.getElementById("pttLabel");
   const resetBtn = document.getElementById("resetBtn");
+  const themeBtn = document.getElementById("themeBtn");
   const muteBtn = document.getElementById("muteBtn");
   const replayBtn = document.getElementById("replayBtn");
   const langSelect = document.getElementById("langSelect");
+  const stateSelect = document.getElementById("stateSelect");
+  const callLocalAmbBtn = document.getElementById("callLocalAmbBtn");
+  const callHighwayBtn = document.getElementById("callHighwayBtn");
+  const injuryBannerText = document.getElementById("injuryBannerText");
   const chatLog = document.getElementById("chatLog");
   const liveBox = document.getElementById("liveTranscriptBox");
   const liveText = document.getElementById("liveTranscriptText");
@@ -15,7 +20,18 @@
   const apiStatusDot = document.getElementById("apiStatusDot");
   const apiWarningBanner = document.getElementById("apiWarningBanner");
   const injuryBanner = document.getElementById("injuryBanner");
+  const authOverlay = document.getElementById("authOverlay");
+  const authUserBtn = document.getElementById("authUserBtn");
+  const phoneInput = document.getElementById("phoneInput");
+  const otpInput = document.getElementById("otpInput");
+  const demoPhoneBtn = document.getElementById("demoPhoneBtn");
+  const sendOtpBtn = document.getElementById("sendOtpBtn");
+  const verifyOtpBtn = document.getElementById("verifyOtpBtn");
+  const otpStepBox = document.getElementById("otpStepBox");
+  const demoOtpBanner = document.getElementById("demoOtpBanner");
+  const authErrorMsg = document.getElementById("authErrorMsg");
 
+  let isAuthenticated = false;
   let muted = false;
   let lastAudioUrl = null;
   let isHolding = false;
@@ -32,12 +48,20 @@
   let latestDetectedLang = "en-IN";
   let commitResolver = null;
 
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("claim_theme", next);
+    themeBtn.textContent = next === "light" ? "🌙" : "☀️";
+  }
+  applyTheme(localStorage.getItem("claim_theme") || "dark");
+
   function appendMessage(role, text) {
     const div = document.createElement("div");
     div.className = `msg ${role === "user" ? "msg-user" : "msg-agent"}`;
     const meta = document.createElement("div");
     meta.className = "msg-meta";
-    meta.textContent = role === "user" ? "Caller (Voice)" : "Claim Agent";
+    meta.textContent = role === "user" ? "You" : "Agent";
     const body = document.createElement("div");
     body.className = "msg-body";
     body.textContent = text;
@@ -75,23 +99,96 @@
     verifyBar.className = "verify-bar";
     if (v.verified) {
       verifyBar.classList.add("ok");
-      verifyBar.innerHTML = `Synthetic policy match: <strong>Verified (${v.match_type})</strong>`;
+      verifyBar.innerHTML = `Policy check: <strong>Verified (${v.match_type})</strong>`;
     } else if (v.mismatch) {
       verifyBar.classList.add("warn");
-      verifyBar.innerHTML = `Synthetic policy check: <strong>Policy &amp; vehicle mismatch — please verify by voice</strong>`;
+      verifyBar.innerHTML = `Policy check: <strong>Mismatch — please verify by voice</strong>`;
     } else if (v.suggestions && v.suggestions.length) {
       verifyBar.classList.add("warn");
       const sug = v.suggestions.map((s) => `${s.vehicle_number} / ${s.policy_number}`).join("; ");
-      verifyBar.innerHTML = `Close synthetic match: <strong>${sug}</strong>`;
+      verifyBar.innerHTML = `Close match: <strong>${sug}</strong>`;
     } else {
-      verifyBar.innerHTML = `Synthetic policy match: <strong>Waiting for IDs</strong>`;
+      verifyBar.innerHTML = `Policy check: <strong>Pending</strong>`;
     }
 
     if (claim.status === "paused_injury") {
+      const em = claim.emergency_info || {};
+      const amb = em.ambulance_number || "108";
+      const stateName = em.state_name || "your state";
+      callLocalAmbBtn.href = `tel:${amb}`;
+      callLocalAmbBtn.textContent = `Call ${amb} (${stateName})`;
+      if (em.on_highway) {
+        callHighwayBtn.classList.remove("hidden");
+      } else {
+        callHighwayBtn.classList.add("hidden");
+      }
+      injuryBannerText.innerHTML =
+        `For <strong>${stateName}</strong>, please call local ambulance <strong>${amb}</strong> or national emergency <strong>112</strong> first` +
+        (em.on_highway ? ` (Highway: <strong>1033</strong>)` : "") +
+        `. Say <em>"Everyone is safe, resume claim"</em> once safe.`;
       injuryBanner.classList.remove("hidden");
     } else {
       injuryBanner.classList.add("hidden");
     }
+
+    refreshGraphInspector(claim.adaptation_report);
+  }
+
+  async function refreshGraphInspector(adaptReport) {
+    const box = document.getElementById("graphSummary");
+    if (!box || !isAuthenticated) return;
+    try {
+      const res = await fetch(`/api/graph/${sessionId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const g = data.graph || {};
+      const r = adaptReport || {};
+      const safety = r.safety || {};
+      const idTrust = r.id_trust || {};
+      const gp = r.graph_prune || g.last_prune || {};
+      box.innerHTML =
+        `<div class="synthetic-row"><span>Graph</span><span class="mono">${g.node_count || 0} nodes · ${g.edge_count || 0} edges</span></div>` +
+        `<div class="synthetic-row"><span>Pruned</span><span class="mono">${gp.pruned_stale_nodes || 0} stale nodes · clean=${gp.verified_clean ?? true}</span></div>` +
+        `<div class="synthetic-row"><span>Safety</span><span class="mono">${safety.tier || "SAFE"} (${safety.score ?? 0})</span></div>` +
+        `<div class="synthetic-row"><span>ID Trust</span><span class="mono">${idTrust.tier || "READBACK_REQUIRED"}</span></div>`;
+    } catch (_) {}
+  }
+
+  function showAuthModal(msg = "") {
+    isAuthenticated = false;
+    authUserBtn.classList.add("hidden");
+    authOverlay.classList.remove("hidden");
+    if (msg) {
+      authErrorMsg.textContent = msg;
+      authErrorMsg.classList.remove("hidden");
+    } else {
+      authErrorMsg.classList.add("hidden");
+    }
+  }
+
+  function setAuthenticatedUI(phoneMasked) {
+    isAuthenticated = true;
+    authOverlay.classList.add("hidden");
+    authErrorMsg.classList.add("hidden");
+    authUserBtn.textContent = `🔓 ${phoneMasked || "Verified"} · Logout`;
+    authUserBtn.classList.remove("hidden");
+  }
+
+  async function checkAuthAndLoadSession() {
+    const authRes = await fetch("/api/auth/me");
+    const authData = await authRes.json();
+    if (!authData.authenticated) {
+      showAuthModal();
+      return;
+    }
+    setAuthenticatedUI(authData.phone_masked);
+    const sRes = await fetch(`/api/session/${sessionId}`);
+    if (sRes.status === 401) {
+      showAuthModal("Session expired. Please verify OTP again.");
+      return;
+    }
+    const sData = await sRes.json();
+    renderClaim(sData.claim);
   }
 
   async function loadHealthAndPolicies() {
@@ -106,9 +203,7 @@
         apiWarningBanner.classList.remove("hidden");
       }
 
-      const sRes = await fetch(`/api/session/${sessionId}`);
-      const sData = await sRes.json();
-      renderClaim(sData.claim);
+      await checkAuthAndLoadSession();
 
       const pRes = await fetch("/api/policies");
       const pData = await pRes.json();
@@ -119,6 +214,15 @@
         row.className = "synthetic-row";
         row.innerHTML = `<span><strong>${p.policy_number}</strong></span><span class="mono">${p.vehicle_number}</span>`;
         listEl.appendChild(row);
+      });
+
+      const eRes = await fetch("/api/emergency-numbers");
+      const eData = await eRes.json();
+      (eData.states || []).forEach((st) => {
+        const opt = document.createElement("option");
+        opt.value = st.state_code;
+        opt.textContent = `${st.state_name} (${st.ambulance_number})`;
+        stateSelect.appendChild(opt);
       });
     } catch (err) {
       console.error("Startup load error:", err);
@@ -206,6 +310,10 @@
   }
 
   async function startPushToTalk() {
+    if (!isAuthenticated) {
+      showAuthModal("Verify OTP first to use voice claim intake.");
+      return;
+    }
     if (isHolding || isBusy) return;
     isHolding = true;
     latestTranscript = "";
@@ -314,6 +422,7 @@
     } catch (_) {}
 
     try {
+      let latestSnrDb = null;
       // Fallback to Gnani Prisma v3.0 REST if streaming WS didn't return final text
       if (!latestTranscript && pcmChunks.length > 2) {
         liveText.textContent = "Transcribing clip via Prisma v3.0 REST...";
@@ -323,10 +432,17 @@
         fd.append("language_code", langSelect.value || "indic-auto");
         fd.append("session_id", sessionId);
         const restRes = await fetch("/api/stt/rest", { method: "POST", body: fd });
+        if (restRes.status === 401) {
+          showAuthModal("Session expired. Please verify OTP again.");
+          return;
+        }
         if (restRes.ok) {
           const restJson = await restRes.json();
           latestTranscript = (restJson.transcript || "").trim();
           if (restJson.detected_language_code) latestDetectedLang = restJson.detected_language_code;
+          if (restJson.audio_adaptation && typeof restJson.audio_adaptation.snr_db === "number") {
+            latestSnrDb = restJson.audio_adaptation.snr_db;
+          }
         } else {
           const errJson = await restRes.json().catch(() => ({}));
           appendMessage("agent", errJson.detail || "Gnani STT failed. Check GNANI_API_KEY in .env.");
@@ -342,9 +458,15 @@
             session_id: sessionId,
             transcript: latestTranscript,
             language_code: latestDetectedLang,
+            state_code: stateSelect.value || "AUTO",
+            snr_db: latestSnrDb,
           }),
         });
         const turnData = await turnRes.json();
+        if (turnRes.status === 401) {
+          showAuthModal("Session expired. Please verify OTP again.");
+          return;
+        }
         if (!turnRes.ok) {
           appendMessage("agent", turnData.detail || "Gnani Evon v3.5 error.");
         } else {
@@ -370,7 +492,8 @@
 
   // Optional Spacebar push-to-talk for laptop judging
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && !e.repeat && document.activeElement?.tagName !== "SELECT") {
+    const tag = document.activeElement?.tagName;
+    if (e.code === "Space" && !e.repeat && isAuthenticated && tag !== "SELECT" && tag !== "INPUT") {
       e.preventDefault();
       startPushToTalk();
     }
@@ -380,6 +503,11 @@
       e.preventDefault();
       stopPushToTalk();
     }
+  });
+
+  themeBtn.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
   });
 
   muteBtn.addEventListener("click", () => {
@@ -398,13 +526,84 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id: sessionId }),
     });
+    if (res.status === 401) {
+      showAuthModal("Session expired. Please verify OTP again.");
+      return;
+    }
     const data = await res.json();
     renderClaim(data.claim);
     chatLog.innerHTML = "";
     appendMessage(
       "agent",
-      "Started a new claim. Hold the mic button and tell me what happened. First, is anyone hurt?"
+      "New claim ready. Hold the mic and tell me what happened. First, is anyone hurt?"
     );
+  });
+
+  demoPhoneBtn.addEventListener("click", () => {
+    phoneInput.value = "9000000001";
+    authErrorMsg.classList.add("hidden");
+  });
+
+  sendOtpBtn.addEventListener("click", async () => {
+    authErrorMsg.classList.add("hidden");
+    sendOtpBtn.disabled = true;
+    try {
+      const res = await fetch("/api/auth/request-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phoneInput.value || "9000000001" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        authErrorMsg.textContent = data.detail || "Failed to send OTP.";
+        authErrorMsg.classList.remove("hidden");
+        return;
+      }
+      otpStepBox.classList.remove("hidden");
+      if (data.demo_otp) {
+        demoOtpBanner.textContent = `Demo OTP for ${data.phone_masked}: ${data.demo_otp}`;
+        demoOtpBanner.classList.remove("hidden");
+        otpInput.value = data.demo_otp;
+      } else {
+        demoOtpBanner.classList.add("hidden");
+      }
+      otpInput.focus();
+    } finally {
+      sendOtpBtn.disabled = false;
+    }
+  });
+
+  verifyOtpBtn.addEventListener("click", async () => {
+    authErrorMsg.classList.add("hidden");
+    verifyOtpBtn.disabled = true;
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: phoneInput.value || "9000000001",
+          otp: otpInput.value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        authErrorMsg.textContent = data.detail || "Invalid OTP.";
+        authErrorMsg.classList.remove("hidden");
+        return;
+      }
+      setAuthenticatedUI(data.phone_masked);
+      await checkAuthAndLoadSession();
+    } finally {
+      verifyOtpBtn.disabled = false;
+    }
+  });
+
+  authUserBtn.addEventListener("click", async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    otpStepBox.classList.add("hidden");
+    demoOtpBanner.classList.add("hidden");
+    otpInput.value = "";
+    showAuthModal();
   });
 
   loadHealthAndPolicies();

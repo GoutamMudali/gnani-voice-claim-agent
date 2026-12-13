@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.claim_engine import ClaimEngine, detect_injury_signal, sanitize_no_promises
 from app.config import get_settings
+from app.emergency_numbers import resolve_state_emergency
 from app.main import app
 from app.policy_store import PolicyStore
 
@@ -40,10 +41,12 @@ def test_injury_first_pauses_claim_immediately(tmp_path: Path):
     store = PolicyStore(settings.policies_path)
     engine = ClaimEngine(FakeGnaniClient([]), store, tmp_path)
 
-    res = asyncio.run(engine.process_turn("s1", "peeche se car ne maara aur dost ko chot lagi hai"))
+    res = asyncio.run(engine.process_turn("s1", "peeche se car ne maara aur dost ko chot lagi hai", stt_language="hi-IN,en-IN"))
     assert res["claim"]["status"] == "paused_injury"
     assert res["claim"]["anyone_hurt"] is True
+    assert res["claim"]["detected_language"] == "hi-IN"
     assert "112" in res["reply_text"]
+    assert "108" in res["reply_text"]
 
     # Attempting to give vehicle number while paused keeps claim paused
     res2 = asyncio.run(engine.process_turn("s1", "KA 05 MX 4321"))
@@ -123,6 +126,9 @@ def test_fastapi_endpoints_smoke():
         r_home = client.get("/")
         assert r_home.status_code == 200
         assert "HOLD TO TALK" in r_home.text
+        assert "tel:108" in r_home.text
+        assert '<option value="hi-IN,en-IN">Hindi</option>' in r_home.text
+        assert '<option value="kn-IN,en-IN">Kannada</option>' in r_home.text
 
         r_health = client.get("/api/health")
         assert r_health.status_code == 200
@@ -134,4 +140,30 @@ def test_fastapi_endpoints_smoke():
 
         r_pol = client.get("/api/policies")
         assert r_pol.status_code == 200
-        assert len(r_pol.json()["policies"]) >= 10
+        assert len(r_pol.json()["policies"]) >= 11
+
+        r_em = client.get("/api/emergency-numbers")
+        assert r_em.status_code == 200
+        states = {s["state_code"]: s for s in r_em.json()["states"]}
+        assert states["OD"]["ambulance_number"] == "108"
+        assert states["DL"]["ambulance_number"] == "102"
+
+
+def test_state_emergency_resolution(tmp_path: Path):
+    od = resolve_state_emergency(utterance="Bhubaneswar NH-16 par accident hua")
+    assert od["state_name"] == "Odisha"
+    assert od["ambulance_number"] == "108"
+    assert od["on_highway"] is True
+
+    dl = resolve_state_emergency(vehicle_number="DL 01 QA 7788")
+    assert dl["state_name"] == "Delhi"
+    assert dl["ambulance_number"] == "102"
+
+    settings = get_settings()
+    store = PolicyStore(settings.policies_path)
+    engine = ClaimEngine(FakeGnaniClient([]), store, tmp_path)
+    res = asyncio.run(engine.process_turn("od-1", "Cuttack mein dost ko chot lagi hai"))
+    assert res["claim"]["status"] == "paused_injury"
+    assert res["claim"]["emergency_info"]["state_name"] == "Odisha"
+    assert "Odisha" in res["reply_text"]
+    assert "108" in res["reply_text"]

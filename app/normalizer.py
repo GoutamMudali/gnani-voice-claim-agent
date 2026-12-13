@@ -235,7 +235,7 @@ def extract_policy_number(text: str) -> Optional[str]:
 
     # Explicit POL/MOT/INS/VEH/CLM style prefixes (with spaces or hyphens)
     m = re.search(
-        r"\b((?:POL|MOT|INS|VEH|CLM)(?:[\s\-/]+(?:[A-Z]{2}|[A-Z]*\d[A-Z0-9]{0,7})){1,3})\b",
+        r"\b((?:POL|MOT|INS|VEH|CLM)(?:[\s\-/]+[A-Z]{2})?(?:[\s\-/]+[A-Z]*\d[A-Z0-9]{0,7}){1,2})\b",
         expanded,
     )
     if m:

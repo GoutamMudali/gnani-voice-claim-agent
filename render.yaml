@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: gnani-voice-claim-agent
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: GNANI_API_KEY
+        sync: false
+      - key: GNANI_BASE_URL
+        value: https://api.vachana.ai
+      - key: GNANI_WS_BASE_URL
+        value: wss://api.vachana.ai
+      - key: GNANI_STT_MODEL
+        value: prisma-v3.0
+      - key: GNANI_LLM_MODEL
+        value: evon-v3.5
+      - key: GNANI_TTS_MODEL
+        value: timbre-v3.0
+      - key: GNANI_TTS_VOICE
+        value: Shivani
+      - key: GNANI_STT_LANGUAGE
+        value: indic-auto
+      - key: GNANI_STT_FORMAT
+        value: codemix
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: OTP_DEMO_MODE
+        value: "true"
